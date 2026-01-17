@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>壁新聞マンガ（完成・安定版）</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{font-family:sans-serif;margin:0;background:#f5f5f5}
+header{background:#fff;padding:10px;border-bottom:1px solid #ccc;text-align:center}
+nav button{margin:5px}
+main{max-width:900px;margin:auto;padding:20px}
+section{display:none}
+section.active{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:15px}
+.card{background:#fff;padding:20px;box-shadow:0 2px 6px rgba(0,0,0,.1);cursor:pointer;position:relative}
+.badge{position:absolute;top:8px;right:8px;background:red;color:#fff;font-size:12px;padding:2px 6px;border-radius:6px}
+.back{color:#06c;cursor:pointer;margin-bottom:10px}
+.manga-page img{max-width:100%}
+.pager{display:flex;justify-content:space-between;margin:20px 0}
+</style>
+</head>
+<body>
+<header>
+<h1>壁新聞マンガ</h1>
+<nav>
+<button onclick="goHome()">ホーム</button>
+<button onclick="openNews()">お知らせ</button>
+<button onclick="openPost()">投稿</button>
+<button onclick="openAdmin()">管理</button>
+</nav>
+</header>
+<main>
+<section id="home" class="active">
+<h2>マンガ一覧</h2>
+<div id="mangaGrid" class="grid"></div>
+</section>
+
+<section id="news">
+<div class="back" onclick="goHome()">← 戻る</div>
+<h2>お知らせ</h2>
+<ul id="newsList"></ul>
+</section>
+
+<section id="post">
+<div class="back" onclick="goHome()">← 戻る</div>
+<h2>漫画投稿</h2>
+<input id="pen" placeholder="ペンネーム"><br><br>
+<input id="title" placeholder="漫画タイトル"><br><br>
+<input id="ep" placeholder="話数（例: 第1話）"><br><br>
+<input id="files" type="file" accept="image/*" multiple><br><br>
+<button onclick="submitPost()">投稿</button>
+</section>
+
+<section id="admin">
+<div class="back" onclick="goHome()">← 戻る</div>
+<h2>管理者承認</h2>
+<div id="adminList"></div>
+</section>
+</main>
+
+<script>
+// ====== 安定版 共通関数 ======
+const LS_PENDING='pending';
+const LS_PUBLISHED='published';
+const LS_NEWS='news';
+const LS_READ='read';
+
+function load(k){return JSON.parse(localStorage.getItem(k)||'[]');}
+function save(k,v){localStorage.setItem(k,JSON.stringify(v));}
+function hideAll(){document.querySelectorAll('section').forEach(s=>s.classList.remove('active'));}
+
+// ====== 画面遷移 ======
+function goHome(){hideAll();document.getElementById('home').classList.add('active');renderHome();}
+function openPost(){hideAll();document.getElementById('post').classList.add('active');}
+function openNews(){hideAll();document.getElementById('news').classList.add('active');renderNews();}
+function openAdmin(){const p=prompt('パスワード');if(p!=='デブニー編集部')return;hideAll();document.getElementById('admin').classList.add('active');renderAdmin();}
+
+// ====== 投稿 ======
+function submitPost(){
+ const pen=document.getElementById('pen').value;
+ const title=document.getElementById('title').value;
+ const ep=document.getElementById('ep').value;
+ const files=document.getElementById('files').files;
+ if(!pen||!title||!ep||files.length===0){alert('未入力');return;}
+ const pages=[];let done=0;
+ [...files].forEach(f=>{
+  const r=new FileReader();
+  r.onload=e=>{pages.push(e.target.result);done++;if(done===files.length){
+   const p=load(LS_PENDING);
+   p.push({pen,title,ep,pages});
+   save(LS_PENDING,p);
+   alert('投稿しました');goHome();
+  }};
+  r.readAsDataURL(f);
+ });
+}
+
+// ====== ホーム ======
+function renderHome(){
+ const grid=document.getElementById('mangaGrid');grid.innerHTML='';
+ const pub=load(LS_PUBLISHED);
+ const read=load(LS_READ);
+ pub.forEach((m,i)=>{
+  // 旧データ対策：episodesが無い場合は空配列にする
+  if(!Array.isArray(m.episodes)) m.episodes = [];
+  const key = m.title + m.pen + m.episodes.length;
+  const isNew = !read.includes(key);
+  const d = document.createElement('div');
+  d.className = 'card';
+  d.innerHTML = `<strong>${m.title}</strong><br>${m.pen}${isNew?"<span class='badge'>NEW</span>":''}`;
+  d.onclick = ()=>{ markRead(key); openManga(i); };
+  grid.appendChild(d);
+ });
+}
+
+function openManga(i){
+ const pub=load(LS_PUBLISHED);
+ const m=pub[i];
+ hideAll();
+ let s=document.getElementById('manga');if(s)s.remove();
+ s=document.createElement('section');s.id='manga';s.className='active';
+ let h=`<div class='back' onclick='goHome()'>← 戻る</div><h2>${m.title}</h2><p>${m.pen}</p>`;
+ m.episodes.forEach((e,ei)=>{h+=`<div class='card' onclick='openEpisode(${i},${ei})'>${e.ep}</div>`});
+ s.innerHTML=h;document.querySelector('main').appendChild(s);
+}
+
+function openEpisode(mi,ei){
+ const pub=load(LS_PUBLISHED);
+ const ep=pub[mi].episodes[ei];
+ let page=0;
+ hideAll();
+ let s=document.getElementById('episode');if(s)s.remove();
+ s=document.createElement('section');s.id='episode';s.className='active';
+ s.innerHTML=`<div class='back' onclick='openManga(${mi})'>← 話数へ</div><div id='pageArea'></div><div class='pager'><button id='prev'>← 前</button><button id='next'>次 →</button></div>`;
+ document.querySelector('main').appendChild(s);
+ const area=document.getElementById('pageArea');
+ function render(){area.innerHTML=`<img src='${ep.pages[page]}'>`;}
+ render();
+ document.getElementById('prev').onclick=()=>{if(page>0){page--;render();}};
+ document.getElementById('next').onclick=()=>{if(page<ep.pages.length-1){page++;render();}};
+}
+
+// ====== 管理 ======
+function renderAdmin(){
+ const d=document.getElementById('adminList');d.innerHTML='';
+ const p=load(LS_PENDING);const pub=load(LS_PUBLISHED);
+ p.forEach((m,i)=>{const div=document.createElement('div');div.className='card';
+  div.innerHTML=`<strong>${m.title}</strong> ${m.ep}<br>${m.pen}<br><button onclick='approve(${i})'>公開</button>`;
+  d.appendChild(div);});
+ pub.forEach((m,i)=>{const div=document.createElement('div');div.className='card';
+  div.innerHTML=`<strong>${m.title}</strong><br>${m.pen}<br><button onclick='deletePublished(${i})'>削除</button>`;
+  d.appendChild(div);});
+}
+
+function approve(i){
+ const p=load(LS_PENDING);const item=p.splice(i,1)[0];save(LS_PENDING,p);
+ const pub=load(LS_PUBLISHED);
+ let m=pub.find(x=>x.title===item.title&&x.pen===item.pen);
+ if(!m){m={title:item.title,pen:item.pen,episodes:[]};pub.push(m);} 
+ m.episodes.push({ep:item.ep,pages:item.pages});
+ save(LS_PUBLISHED,pub);
+ const n=load(LS_NEWS);n.unshift(`${item.pen}作「${item.title}」 ${item.ep} 公開`);save(LS_NEWS,n);
+ renderAdmin();
+}
+
+function deletePublished(i){if(!confirm('削除しますか？'))return;const pub=load(LS_PUBLISHED);pub.splice(i,1);save(LS_PUBLISHED,pub);goHome();}
+
+// ====== お知らせ ======
+function renderNews(){const ul=document.getElementById('newsList');ul.innerHTML='';load(LS_NEWS).forEach(t=>{const li=document.createElement('li');li.textContent=t;ul.appendChild(li);});}
+function markRead(k){const r=load(LS_READ);if(!r.includes(k)){r.push(k);save(LS_READ,r);}}
+
+renderHome();
+</script>
+</body>
+</html>
